@@ -1,17 +1,96 @@
-# qalaim
+# Qalaim
 
-A new Flutter project.
+## Запуск и проверка
 
-## Getting Started
+```sh
+flutter pub get
+flutter run
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze
+flutter test
+```
 
-This project is a starting point for a Flutter application.
+Ограничение Dart SDK указано в `pubspec.yaml`. Зафиксированные версии
+зависимостей хранятся в `pubspec.lock`.
 
-A few resources to get you started if this is your first Flutter project:
+## Структура
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```text
+lib/
+  main.dart                        # Точка входа
+  app/
+    bootstrap.dart                 # Инициализация и сборка зависимостей
+    app.dart                       # Корневой MaterialApp
+    theme/app_theme.dart           # Тема приложения
+  core/                            # Общая техническая инфраструктура
+  features/
+    auth/                          # Вход и регистрация: pages, widgets, utils
+    counter/                       # Временная фича из Flutter-шаблона
+      cubit/counter_cubit.dart     # Состояние и действия
+      pages/counter_page.dart      # Создание Cubit и сборка экрана
+      widgets/counter_body.dart    # UI с данными через конструктор
+  shared/                          # UI для нескольких фич
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+test/
+  features/counter/pages/
+    counter_page_test.dart         # Проверка экрана счётчика
+```
+
+В `core/` и `shared/` пока только описание назначения: общих реализаций
+ещё нет. Счётчик сохраняет поведение исходного шаблона и служит небольшим
+примером организации фичи. Его можно удалить целиком при создании первого
+продуктового экрана.
+
+## Границы модулей
+
+- `app` собирает приложение, подключает фичи и задаёт тему. Здесь появятся
+  `router/`, `config/` и `di/`, когда будут маршруты, окружения и сервисы.
+- `features/<name>` содержит код одного функционального модуля. Фичи
+  используют `core` и `shared`, но не импортируют `app` и внутренности
+  соседних фич. Общие сценарии соединяются в `app` через конструкторы
+  и callbacks.
+- `core` не зависит от `app`, `features` и `shared`.
+- `shared` не зависит от `app` и `features`. Данные и действия приходят
+  через параметры; оформление — через Flutter Theme.
+
+Это соглашения об импортах внутри одного Dart-пакета; автоматического
+контроля архитектурных границ сейчас нет.
+
+## Добавление фичи
+
+1. Создать `features/<name>/pages/` с `<name>_page.dart`. Выделять самостоятельные
+   части интерфейса в `widgets/`; передавать им данные и callbacks.
+2. Состояние загрузки, данные и действия держать в `cubit/`. Cubit не знает
+   о `BuildContext`, диалогах и навигации. Страница создаёт его через
+   `BlocProvider(create: ...)`, который управляет его временем жизни.
+3. При составном состоянии добавить неизменяемый `<name>_state.dart`
+   с равенством по значению и `copyWith`. Для одного значения, как в
+   счётчике, достаточно `Cubit<int>`.
+4. При подключении источника данных добавить `data/` с DTO, источниками
+   и реализациями репозиториев. Репозиторий передавать в Cubit через
+   конструктор; не выполнять HTTP-запросы из виджетов.
+5. `domain/` добавлять при появлении бизнес-правил: сущностей, контрактов
+   репозиториев и сценариев. Он не импортирует Flutter, Cubit и `data/`.
+   Реализация в `data/` зависит от контракта в `domain/`.
+6. Тесты размещать в `test/features/<name>/`, повторяя структуру `lib`.
+   Проверять переходы состояния и поведение экрана; для источников данных
+   использовать тестовые реализации.
+
+Чисто визуальное состояние — контроллеры полей, фокус, анимации — остаётся
+в виджете. Сетевые клиенты, DI-контейнер, отдельный роутер и дополнительные
+слои добавляются, когда у них появляется конкретная задача.
+
+## Авторизация
+
+При запуске открывается `features/auth/pages/login_page.dart`.
+Страница `register_page.dart` содержит имя, email, пароль и подтверждение.
+Переходы между страницами собираются в `app/app.dart` через callbacks.
+Общий каркас и поле пароля находятся в `features/auth/widgets/`,
+валидаторы — в `features/auth/utils/`.
+
+Сейчас реализован UI: валидация, автозаполнение, скрытие пароля и прокрутка
+форм. API, сессия и хранение токенов ещё не подключены; отправка корректной
+формы сообщает об этом и не выполняет вход. Для регистрации временно
+задано минимум 8 символов; правило нужно согласовать с сервером.
+Контроллеры и видимость пароля — локальное UI-состояние. Cubit и репозиторий
+появятся при подключении запросов авторизации.

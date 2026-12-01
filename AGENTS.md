@@ -35,6 +35,20 @@ Preserve the established project structure based on Growy:
 Features must not import other features' internals or `app`. Compose
 dependencies and connect feature flows in `app`.
 
+Use `get_it` for application dependency injection. Register services in
+`lib/app/di/dependency_injection.dart` and await `configureDependencies()`
+before mounting the application. Keep service locator access in `app`;
+features and core services receive dependencies through constructors.
+Register repositories, clients, and storage as singletons. Register Cubits
+as factories and let BlocProvider own and close each instance. Tests use
+isolated GetIt containers instead of modifying the global instance.
+
+Use `go_router` for application navigation. Define routes and authentication
+redirects in `lib/app/router/`. Create AppRouter through the parameterized
+GetIt factory with the mounted AuthCubit, and dispose it with the app view.
+Keep one router across theme changes. Route builders provide navigation
+callbacks to feature pages; Cubits do not depend on the router.
+
 Keep flow state and data access in Cubits, without `BuildContext`, navigation,
 or dialogs. Controllers, focus, and password visibility may remain local
 widget state. Inject repositories through constructors. Do not make HTTP
@@ -84,8 +98,13 @@ tests within the task scope without separate approval.
 
 ## Current implementation
 
-- Login and registration UI, local validation, and navigation are implemented.
-- Authentication API integration, sessions, and token storage are not implemented.
+- Authentication is integrated with qalaim-backend: login, registration,
+  current-user restoration, refresh token rotation, password change, and logout.
+- AuthCubit owns auth actions. ApiAuthRepository uses Dio; session tokens are
+  persisted through flutter_secure_storage, isolated by backend origin.
+- API_BASE_URL configures the backend. Debug defaults target iOS Simulator
+  localhost or Android Emulator 10.0.2.2; release requires explicit HTTPS.
+- The account page completes the auth flow; catalog and wishlist UI are pending.
 - Light and dark themes, semantic colors, dimension constants, and local Inter
   font assets are implemented. ThemeCubit restores and persists the theme mode
   using shared_preferences before the first frame.
@@ -99,6 +118,9 @@ dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test
 ```
+
+The optional local backend auth test is documented in README.md. It creates
+a technical account in the local database and is skipped by default.
 
 ## Open decisions
 

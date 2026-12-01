@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 abstract final class AuthValidators {
   static String? name(String? value) {
     if (value == null || value.trim().isEmpty) return 'Введите имя';
@@ -15,14 +17,19 @@ abstract final class AuthValidators {
 
   static String? loginPassword(String? value) {
     if (value == null || value.isEmpty) return 'Введите пароль';
+    if (utf8.encode(value).length > 72) {
+      return 'Пароль не должен превышать 72 байта';
+    }
     return null;
   }
 
-  // Initial UI requirement; align with the API policy when it is connected.
+  // The backend validates Go string length in bytes (bcrypt limit: 72).
   static String? registrationPassword(String? value) {
     final requiredError = loginPassword(value);
     if (requiredError != null) return requiredError;
-    if (value!.length < 8) return 'Используйте не менее 8 символов';
+    if (utf8.encode(value!).length < 8) {
+      return 'Пароль должен содержать не менее 8 байт';
+    }
     return null;
   }
 

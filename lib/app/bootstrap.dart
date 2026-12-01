@@ -1,14 +1,11 @@
 import 'package:flutter/widgets.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../core/storage/shared_preferences_theme_mode_storage.dart';
 import 'app.dart';
+import 'di/dependency_injection.dart';
 
-/// Restore appearance preferences before rendering the first frame.
+/// Initialize persistent settings and dependencies before the first frame.
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final preferences = await SharedPreferences.getInstance();
-  runApp(
-    QalaimApp(themeStorage: SharedPreferencesThemeModeStorage(preferences)),
-  );
+  await configureDependencies();
+  runApp(const QalaimApp());
 }

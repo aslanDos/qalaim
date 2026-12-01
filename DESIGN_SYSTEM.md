@@ -28,9 +28,9 @@ and purchase planning.
 - Support light and dark themes, system mode, and manual selection.
 - Support only Russian, English, and Kazakh; default to Russian.
 
-The current Material components and purple `AppTheme` color are not the
-approved design. The choice of Cupertino, customized Material, or a combination
-remains open. Keep product photos and store logos in full color in both themes;
+Current screens use Material components with the approved monochrome themes.
+Final component styling and the choice of Cupertino, customized Material, or
+a combination remain open pending screen references. Keep product photos and store logos in full color in both themes;
 do not apply a monochrome filter to them.
 
 ## Color primitives

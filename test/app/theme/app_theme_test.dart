@@ -7,14 +7,22 @@ import 'package:qalaim/core/theme/app_colors.dart';
 import 'package:qalaim/features/auth/pages/login_page.dart';
 
 import '../../helpers/in_memory_theme_mode_storage.dart';
+import '../../helpers/test_dependencies.dart';
+import '../../helpers/fake_auth_repository.dart';
 
 void main() {
   testWidgets(
     'Restores dark on first frame and updates theme without losing input',
     (tester) async {
       await tester.pumpWidget(
-        QalaimApp(themeStorage: InMemoryThemeModeStorage(ThemeMode.dark)),
+        QalaimApp(
+          dependencies: createTestDependencies(
+            authRepository: FakeAuthRepository(),
+            themeStorage: InMemoryThemeModeStorage(ThemeMode.dark),
+          ),
+        ),
       );
+      await tester.pumpAndSettle();
       BuildContext context() => tester.element(find.byType(LoginPage));
       expect(Theme.of(context()).brightness, Brightness.dark);
       expect(
@@ -39,8 +47,14 @@ void main() {
       dispatcher.platformBrightnessTestValue = Brightness.light;
       addTearDown(dispatcher.clearPlatformBrightnessTestValue);
       await tester.pumpWidget(
-        QalaimApp(themeStorage: InMemoryThemeModeStorage()),
+        QalaimApp(
+          dependencies: createTestDependencies(
+            authRepository: FakeAuthRepository(),
+            themeStorage: InMemoryThemeModeStorage(),
+          ),
+        ),
       );
+      await tester.pumpAndSettle();
       BuildContext context() => tester.element(find.byType(LoginPage));
       dispatcher.platformBrightnessTestValue = Brightness.dark;
       await tester.pumpAndSettle();

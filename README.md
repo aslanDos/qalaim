@@ -1,96 +1,166 @@
 # Qalaim
 
-## Запуск и проверка
+A Personal Shopping Hub for iOS and Android. Project rules are documented in
+[AGENTS.md](AGENTS.md); visual tokens and conventions are in
+[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+
+## Development
 
 ```sh
 flutter pub get
-flutter run
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test
 ```
 
-Ограничение Dart SDK указано в `pubspec.yaml`. Зафиксированные версии
-зависимостей хранятся в `pubspec.lock`.
+App builds, commits, pushes, and new dependencies require owner approval.
+After adding a native plugin, stop the running app and launch it again;
+hot reload and hot restart cannot install native plugins.
 
-## Структура
+## Backend connection
+
+API contracts come from `../qalaim-backend/api/openapi.yaml`. Start that
+backend using its README and verify `GET /health/ready` returns 200.
+No backend source changes are required by this integration.
+
+Debug defaults:
+
+| Device | API origin |
+| --- | --- |
+| iOS Simulator | http://localhost:8080 |
+| Android Emulator | http://10.0.2.2:8080 |
+| Physical device | Set API_BASE_URL to a reachable server address |
+
+For an approved app run, supply a custom origin when needed:
+
+```sh
+flutter run --dart-define=API_BASE_URL=https://api.example.com
+```
+
+`API_BASE_URL` must be an HTTP(S) origin without credentials, a path, query,
+or fragment. Release mode requires an explicit HTTPS origin. Physical devices
+cannot reach the development computer through localhost; use a reachable
+HTTPS endpoint. Android cleartext access is enabled only for debug. iOS allows
+local networking, and Keychain entitlements are configured for Runner.
+
+## Authentication
+
+Implemented flows:
+
+- Login and registration with email/password. Registration automatically signs in.
+- Startup session restoration using `/api/v1/users/me`.
+- Access token renewal through refresh token rotation, with one refresh operation
+  shared by concurrent requests and a single retry after an unauthorized response.
+- Account screen showing the authenticated email, password change, and logout.
+- Password change followed by a return to login, matching backend refresh-token revocation.
+- Loading state, duplicate-submit prevention, inline errors, expired-session handling,
+  and a retry screen when session restoration fails temporarily.
+
+The registration contract does not accept a name, so the form contains only
+email, password, and password confirmation. Password validation follows the
+backend's UTF-8 byte limits: 8–72 bytes for registration and new passwords.
+Passwords are never trimmed or persisted.
+
+Tokens and the cached session are stored together in flutter_secure_storage,
+isolated by backend origin. They are not stored in shared_preferences or
+logged. Invalid stored data is discarded. Network/server failures during
+restoration keep the saved session for retry. Invalid refresh tokens clear it.
+Logout clears local storage before attempting remote revocation; remote
+revocation is best effort when offline. Android app backup is disabled to
+avoid restoring encrypted data without its original device keys.
+
+The account page completes the authentication flow; catalog and wishlist
+features are not implemented by this change. UI strings currently remain
+Russian; full localization is still pending.
+
+## Structure
 
 ```text
 lib/
-  main.dart                        # Точка входа
+  main.dart
   app/
-    bootstrap.dart                 # Инициализация и сборка зависимостей
-    app.dart                       # Корневой MaterialApp
-    theme/app_theme.dart           # Тема приложения
-  core/                            # Общая техническая инфраструктура
+    app.dart                     # Providers, themes, and application composition
+    bootstrap.dart               # Initialize DI before mounting the app
+    di/dependency_injection.dart  # get_it registrations and Cubit factories
+    config/app_config.dart       # Backend origin configuration
+    router/                      # go_router routes and authentication redirects
+    theme/                       # ThemeData and ThemeCubit
+  core/
+    constants/                   # App metadata and dimension tokens
+    network/                     # HTTP client configuration
+    storage/                     # Theme preference storage
+    theme/                       # Color primitives and AppColors ThemeExtension
   features/
-    auth/                          # Вход и регистрация: pages, widgets, utils
-    counter/                       # Временная фича из Flutter-шаблона
-      cubit/counter_cubit.dart     # Состояние и действия
-      pages/counter_page.dart      # Создание Cubit и сборка экрана
-      widgets/counter_body.dart    # UI с данными через конструктор
-  shared/                          # UI для нескольких фич
-
-test/
-  features/counter/pages/
-    counter_page_test.dart         # Проверка экрана счётчика
+    auth/
+      cubit/                     # Auth state and actions
+      data/                      # API repository, session DTO, secure storage
+      domain/                    # Repository contract, user, failures
+      pages/                     # Login, registration, account, password change
+      utils/                     # Form validation
+      widgets/                   # Auth form UI
+    counter/                     # Temporary feature structure example
+  shared/                        # UI reused across features
 ```
 
-В `core/` и `shared/` пока только описание назначения: общих реализаций
-ещё нет. Счётчик сохраняет поведение исходного шаблона и служит небольшим
-примером организации фичи. Его можно удалить целиком при создании первого
-продуктового экрана.
+Features do not import `app` or other features' internals. Connect feature
+flows and dependencies in `app`. Keep business/data actions in Cubits and
+repositories; controllers, focus, and visibility are local UI state.
+Tests mirror the relevant `lib` structure under `test/`.
 
-## Границы модулей
+## Tests
 
-- `app` собирает приложение, подключает фичи и задаёт тему. Здесь появятся
-  `router/`, `config/` и `di/`, когда будут маршруты, окружения и сервисы.
-- `features/<name>` содержит код одного функционального модуля. Фичи
-  используют `core` и `shared`, но не импортируют `app` и внутренности
-  соседних фич. Общие сценарии соединяются в `app` через конструкторы
-  и callbacks.
-- `core` не зависит от `app`, `features` и `shared`.
-- `shared` не зависит от `app` и `features`. Данные и действия приходят
-  через параметры; оформление — через Flutter Theme.
+`flutter test` runs unit, storage, theme, and widget tests without a live backend.
+The optional local backend test is skipped by default. To run it separately:
 
-Это соглашения об импортах внутри одного Dart-пакета; автоматического
-контроля архитектурных границ сейчас нет.
+```sh
+flutter test test/features/auth/data/local_backend_auth_test.dart --dart-define=RUN_LOCAL_AUTH_SMOKE=true
+```
 
-## Добавление фичи
+This test expects the local backend at `http://localhost:8080` and creates a
+unique technical account under `example.test`. It exercises registration,
+login, restoration, refresh rotation, password change, and logout. The test
+leaves the technical user row in the local database because the API has no
+account deletion endpoint. Tokens and generated passwords are not logged.
+Native Keychain/Android secure storage behavior still needs a device run;
+storage unit tests use the plugin's mock implementation.
 
-1. Создать `features/<name>/pages/` с `<name>_page.dart`. Выделять самостоятельные
-   части интерфейса в `widgets/`; передавать им данные и callbacks.
-2. Состояние загрузки, данные и действия держать в `cubit/`. Cubit не знает
-   о `BuildContext`, диалогах и навигации. Страница создаёт его через
-   `BlocProvider(create: ...)`, который управляет его временем жизни.
-3. При составном состоянии добавить неизменяемый `<name>_state.dart`
-   с равенством по значению и `copyWith`. Для одного значения, как в
-   счётчике, достаточно `Cubit<int>`.
-4. При подключении источника данных добавить `data/` с DTO, источниками
-   и реализациями репозиториев. Репозиторий передавать в Cubit через
-   конструктор; не выполнять HTTP-запросы из виджетов.
-5. `domain/` добавлять при появлении бизнес-правил: сущностей, контрактов
-   репозиториев и сценариев. Он не импортирует Flutter, Cubit и `data/`.
-   Реализация в `data/` зависит от контракта в `domain/`.
-6. Тесты размещать в `test/features/<name>/`, повторяя структуру `lib`.
-   Проверять переходы состояния и поведение экрана; для источников данных
-   использовать тестовые реализации.
+## Dependency injection
 
-Чисто визуальное состояние — контроллеры полей, фокус, анимации — остаётся
-в виджете. Сетевые клиенты, DI-контейнер, отдельный роутер и дополнительные
-слои добавляются, когда у них появляется конкретная задача.
+`app/di/dependency_injection.dart` exposes `getIt`, `configureDependencies`,
+and `registerPresentationDependencies`. Bootstrap awaits persistent preferences and registers
+AppConfig, SharedPreferences, FlutterSecureStorage, Dio, ThemeModeStorage,
+AuthSessionStorage, and AuthRepository. The HTTP client is closed when its
+container registration is disposed.
 
-## Авторизация
+ThemeCubit and AuthCubit use factory registrations. QalaimApp resolves them
+inside BlocProvider, which owns their lifetimes. Do not register these Cubits
+as shared singletons or close them from the container. Registration itself
+does not start authentication requests; the app starts restoration when its
+auth provider is created.
 
-При запуске открывается `features/auth/pages/login_page.dart`.
-Страница `register_page.dart` содержит имя, email, пароль и подтверждение.
-Переходы между страницами собираются в `app/app.dart` через callbacks.
-Общий каркас и поле пароля находятся в `features/auth/widgets/`,
-валидаторы — в `features/auth/utils/`.
+Keep get_it access in the app composition layer. Inject dependencies into
+features through constructors. For tests, pass an isolated container through
+`QalaimApp(dependencies: services)`; `test/helpers/test_dependencies.dart`
+provides the test registrations.
 
-Сейчас реализован UI: валидация, автозаполнение, скрытие пароля и прокрутка
-форм. API, сессия и хранение токенов ещё не подключены; отправка корректной
-формы сообщает об этом и не выполняет вход. Для регистрации временно
-задано минимум 8 символов; правило нужно согласовать с сервером.
-Контроллеры и видимость пароля — локальное UI-состояние. Cubit и репозиторий
-появятся при подключении запросов авторизации.
+## Routing
+
+The application uses MaterialApp.router and go_router. AppRouter is a
+parameterized GetIt factory that receives the mounted AuthCubit. The app
+view creates one instance and disposes the router and its auth subscription
+on unmount; theme changes do not recreate it.
+
+| Location | Purpose |
+| --- | --- |
+| `/` | Session restoration |
+| `/session-unavailable` | Restore failure and retry |
+| `/login` | Login |
+| `/login/register` | Registration nested under login |
+| `/account` | Authenticated account |
+| `/account/change-password` | Password change nested under account |
+
+Auth status changes refresh redirects. Unauthenticated users cannot open
+account routes. Authenticated users are redirected from auth pages to the
+account. Restoring or unavailable sessions route to their dedicated screens.
+Nested routes support back navigation and keep the parent form mounted.
+Feature pages receive navigation callbacks from route builders.
